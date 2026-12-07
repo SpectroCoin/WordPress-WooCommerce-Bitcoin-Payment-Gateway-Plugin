@@ -100,8 +100,7 @@ class Utils
             return "";
         }
         
-        $random_str = substr(md5((string)rand(1, pow(2, 16))), 0, $length);
-        return $random_str;
+        return substr(bin2hex(random_bytes(intdiv($length + 1, 2))), 0, $length);
     }
 
     /**

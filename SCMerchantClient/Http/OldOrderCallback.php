@@ -143,6 +143,44 @@ class OldOrderCallback
         return openssl_verify($data, $decoded_signature, $public_key_pem, OPENSSL_ALGO_SHA1) === 1;
     }
 
+    /**
+     * Selects, from orders returned by GET /merchants/orders, the order this
+     * callback reports on.
+     *
+     * This callback format carries no order uuid, so the order is identified by
+     * its orderId within the given project. The caller acts on the returned
+     * order as the API reports it, not on the fields of this callback.
+     *
+     * The list endpoint matches orderId by substring, so the comparison here is
+     * exact. When one orderId has several orders (a payer retrying checkout),
+     * the payment currency and amount pick between them; if that still leaves
+     * more than one, nothing is selected rather than guessing.
+     *
+     * @param array  $orders     Order objects from the API.
+     * @param string $project_id The project this shop is configured with.
+     *
+     * @return array|null The order, or null when there is no single match.
+     */
+    public function selectOwnOrder(array $orders, string $project_id): ?array
+    {
+        $matches = array_values(array_filter($orders, function ($order) use ($project_id) {
+            return is_array($order)
+                && isset($order['orderId'], $order['merchantProjectId'])
+                && (string) $order['orderId'] === (string) $this->getOrderId()
+                && (string) $order['merchantProjectId'] === $project_id;
+        }));
+
+        if (count($matches) > 1) {
+            $matches = array_values(array_filter($matches, function (array $order) {
+                return strtoupper((string) ($order['payCurrencyCode'] ?? '')) === strtoupper((string) $this->getPayCurrency())
+                    && is_numeric($order['payAmount'] ?? null)
+                    && abs((float) $order['payAmount'] - (float) $this->getPayAmount()) < 0.000000005;
+            }));
+        }
+
+        return count($matches) === 1 ? $matches[0] : null;
+    }
+
     public function getUserId() { return $this->userId; }
     public function getMerchantApiId() { return $this->merchantApiId; }
     public function getMerchantId() { return $this->merchantId; }
