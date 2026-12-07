@@ -600,10 +600,28 @@ class SpectroCoinGateway extends WC_Payment_Gateway
 				$receive_currency = $order_data['receiveCurrencyCode'] ?? null;
 			} else {
 				$order_callback = $this->initCallbackFromPost();
-				$order_id = explode('-', ($order_callback->getOrderId()))[0];
-				$raw_status = $order_callback->getStatus();
-				$receive_amount = $order_callback->getReceiveAmount();
-				$receive_currency = $order_callback->getReceiveCurrency();
+				if (! $order_callback) {
+					throw new InvalidArgumentException('Invalid form callback payload');
+				}
+				// Like the JSON callback, this is a notification: the order is
+				// read back from this project and acted on as the API reports it.
+				$access_token_data = $this->getOrRefreshAccessToken();
+				if ($access_token_data === '') {
+					throw new Exception('Failed to get access token');
+				}
+				$orders = $this->sc_merchant_client->findOrdersByOrderId($order_callback->getOrderId(), $access_token_data);
+				if (! is_array($orders)) {
+					throw new Exception('Order lookup failed: ' . $orders->getMessage());
+				}
+				$order_data = $order_callback->selectOwnOrder($orders, $this->project_id);
+				if ($order_data === null || empty($order_data['status'])) {
+					throw new InvalidArgumentException('Order not found in this project');
+				}
+
+				$order_id = explode('-', ($order_data['orderId']))[0];
+				$raw_status = $order_data['status'];
+				$receive_amount = $order_data['receiveAmount'] ?? null;
+				$receive_currency = $order_data['receiveCurrencyCode'] ?? null;
 			}
 
 			if (!$order_callback) {
